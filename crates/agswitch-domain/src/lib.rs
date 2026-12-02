@@ -175,6 +175,8 @@ pub fn build_launch_spec(
                 "SSH_CONNECTION".to_owned(),
                 "XDG_CONFIG_HOME".to_owned(),
                 "XDG_DATA_HOME".to_owned(),
+                "ZDOTDIR".to_owned(),
+                "AGSWITCH_PROFILE_HOME".to_owned(),
             ],
         };
         return LaunchSpec {
@@ -189,12 +191,15 @@ pub fn build_launch_spec(
     let root = join_os_path(&profile.root_path, &[], os);
     let user_data = join_os_path(&root, &["UserData"], os);
     let mut env = BTreeMap::new();
-    env.insert("SSH_CONNECTION".to_owned(), MOCK_SSH_CONNECTION.to_owned());
+    let mut env_removals = Vec::new();
 
     let dirs = match os {
         RuntimeOs::Windows => {
             let roaming = join_os_path(&root, &["AppData", "Roaming"], os);
             let local = join_os_path(&root, &["AppData", "Local"], os);
+            // Windows Credential Manager is user-SID-scoped (ignores USERPROFILE), so Windows
+            // isolated profiles still rely on Antigravity's built-in standalone local token file.
+            env.insert("SSH_CONNECTION".to_owned(), MOCK_SSH_CONNECTION.to_owned());
             env.insert("USERPROFILE".to_owned(), root.clone());
             env.insert("APPDATA".to_owned(), roaming.clone());
             env.insert("LOCALAPPDATA".to_owned(), local.clone());
@@ -204,9 +209,15 @@ pub fn build_launch_spec(
             let xdg_config = join_os_path(&root, &[".config"], os);
             let xdg_data = join_os_path(&root, &[".local", "share"], os);
             let gemini_dir = join_os_path(&root, &[".gemini"], os);
+            // macOS/Linux isolate cleanly via standard HOME + XDG_* + --user-data-dir without
+            // spoofing SSH_CONNECTION. Pin ZDOTDIR to the profile root so zsh always loads the
+            // profile's managed `.zshenv` Shell HOME Bridge even if the launcher inherited ZDOTDIR.
+            env_removals.push("SSH_CONNECTION".to_owned());
+            env_removals.push("AGSWITCH_PROFILE_HOME".to_owned());
             env.insert("HOME".to_owned(), root.clone());
             env.insert("XDG_CONFIG_HOME".to_owned(), xdg_config.clone());
             env.insert("XDG_DATA_HOME".to_owned(), xdg_data.clone());
+            env.insert("ZDOTDIR".to_owned(), root.clone());
             vec![root, xdg_config, xdg_data, gemini_dir, user_data.clone()]
         }
     };
@@ -215,7 +226,7 @@ pub fn build_launch_spec(
         exe_path: antigravity_bin_path.to_owned(),
         arguments: vec![format!("--user-data-dir={user_data}")],
         env_overrides: env,
-        env_removals: Vec::new(),
+        env_removals,
         dirs_to_ensure: dirs,
     }
 }
@@ -1165,8 +1176,24 @@ mod tests {
             Some("/Users/dev/AgSwitch/Work")
         );
         assert_eq!(
-            mac_spec.env_overrides.get("SSH_CONNECTION").map(String::as_str),
-            Some(MOCK_SSH_CONNECTION)
+            mac_spec.env_overrides.get("ZDOTDIR").map(String::as_str),
+            Some("/Users/dev/AgSwitch/Work")
+        );
+        assert!(
+            !mac_spec.env_overrides.contains_key("SSH_CONNECTION"),
+            "macOS isolated launch must not spoof SSH_CONNECTION"
+        );
+        assert!(
+            mac_spec
+                .env_removals
+                .iter()
+                .any(|k| k == "SSH_CONNECTION")
+        );
+        assert!(
+            mac_spec
+                .env_removals
+                .iter()
+                .any(|k| k == "AGSWITCH_PROFILE_HOME")
         );
         assert_eq!(
             mac_spec.arguments.first().map(String::as_str),

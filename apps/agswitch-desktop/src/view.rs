@@ -659,7 +659,7 @@ impl AgSwitchView {
             name: format!("Account {next_num}"),
             email: String::new(),
             tier_override: None,
-            share_chats: true,
+            share_chats: false,
             active_field: FormField::Email,
             error: None,
         });
@@ -1032,7 +1032,7 @@ impl AgSwitchView {
                     .on_click(cx.listener(|v, _, window, cx| {
                         v.open_add_form(window, cx);
                     }))
-                    .child(if is_compact_overview { "+" } else { "+ Add Gmail" }),
+                    .child(if is_compact_overview { "+" } else { "+ Add Profile" }),
             );
         }
 
@@ -1209,7 +1209,7 @@ impl AgSwitchView {
                     .border_color(p.border_subtle)
                     .text_size(px(11.5))
                     .text_color(p.text_muted)
-                    .child("No accounts yet. Click + Add Gmail above."),
+                    .child("No profiles yet. Click + Add Profile above."),
             );
         } else {
             for (idx, acc) in snap.accounts.iter().enumerate() {
@@ -1455,7 +1455,7 @@ impl AgSwitchView {
             let (status_txt, status_col, status_bg) = if !sel.is_authenticated {
                 ("SIGN IN", p.status_danger, rgba(0xFF5A_4722))
             } else if sel.is_on_cooldown {
-                ("5H LIMIT", p.status_warn, rgba(0xFBBF_2422))
+                ("PAUSED", p.status_warn, rgba(0xFBBF_2422))
             } else if sel.is_running {
                 ("LIVE", p.status_ok, rgba(0x34D3_9922))
             } else {

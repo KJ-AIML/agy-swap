@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.4] — macOS Shell HOME Bridge, Zero SSH Spoofing & Terms Alignment
+
+### macOS & Linux
+- **Shell HOME Bridge (`.zshenv`, `.bash_profile`, `.bashrc`)**: Keeps Antigravity's own app process and Electron's startup `zsh -ilc` probe strictly isolated under `<profile>`, while real interactive PTY terminals and non-interactive agent command shells restore your primary `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and macOS Keychain (`login.keychain-db`). Fixes `"Keychain Not Found"` popups during `gh auth login`, shares `gh` / `git` / `.ssh` / `.cargo` / `.npm` cleanly across profiles, and never overwrites user-authored dotfiles or symlinks (Rule R1).
+- **Removed `SSH_CONNECTION` spoofing on macOS/Linux**: Isolated macOS/Linux profiles now launch with standard `HOME`, `XDG_*`, `ZDOTDIR`, and `--user-data-dir` only.
+- **Inherited `ANTIGRAVITY_*` env cleanup**: `OsProcessAdapter::launch_spec` strips all inherited `ANTIGRAVITY_*` session environment variables before launching a profile so running `agswitch` or `AGY Swap` from inside an Antigravity terminal/agent never leaks parent session state.
+- **Expanded live macOS E2E verification (`scripts/test-macos-launch.sh`)**: Verifies `PPID = 1`, empty `SSH_CONNECTION`, stripped `ANTIGRAVITY_AGENT`, piped + PTY `zsh -ilc` isolation, and real PTY interactive terminal Keychain restoration.
+
+### Desktop App, CLI & Docs (macOS & Windows)
+- **Isolated-by-default new profiles**: New profiles created via `+ Add Profile` or `agswitch add` start isolated (`Shared Chats` opt-in) rather than symlinking conversations by default.
+- **Google Antigravity Terms alignment**: Added an explicit Responsible Use & Terms Notice (`antigravity.google/terms`) in `README.md` and refined UI/CLI labels (`+ Add Profile`, `PAUSED`) for legitimate separate workspace/account switching.
+- **Automated cross-platform releases**: Built and published automatically for both **macOS (arm64)** and **Windows (x86_64)** via `.github/workflows/release.yml` with SHA-256 checksums.
+
 ## [0.1.3] — macOS Account Isolation Fix & GitHub Release Update Checker
 
 ### macOS

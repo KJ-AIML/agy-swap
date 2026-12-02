@@ -381,7 +381,14 @@ impl ProcessPort for OsProcessAdapter {
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped());
 
-            // Strip removed vars from `open`'s own env so LaunchServices does not inherit them.
+            // Strip removed vars and any inherited `ANTIGRAVITY_*` session vars from `open`'s
+            // environment so launching AGY Swap / `agswitch` from inside an Antigravity terminal
+            // or agent shell never leaks parent session identity into the newly spawned instance.
+            for (k, _) in std::env::vars() {
+                if k.starts_with("ANTIGRAVITY_") {
+                    cmd.env_remove(&k);
+                }
+            }
             for key in &spec.env_removals {
                 cmd.env_remove(key);
             }
@@ -414,6 +421,11 @@ impl ProcessPort for OsProcessAdapter {
 
         if let Some(parent) = exe.parent() {
             cmd.current_dir(parent);
+        }
+        for (k, _) in std::env::vars() {
+            if k.starts_with("ANTIGRAVITY_") {
+                cmd.env_remove(&k);
+            }
         }
         for key in &spec.env_removals {
             cmd.env_remove(key);
@@ -473,6 +485,17 @@ impl ProcessPort for OsProcessAdapter {
             Ok(false)
         }
     }
+}
+
+/// Header written at line 1 of every AGY Swap managed shell shim so we never overwrite
+/// user-authored dotfiles.
+#[cfg(unix)]
+const SHELL_BRIDGE_HEADER: &str = "# Managed by AGY Swap — shell HOME bridge";
+
+#[cfg(unix)]
+fn posix_single_quote(raw: &str) -> String {
+    let escaped = raw.replace('\'', "'\\''");
+    format!("'{escaped}'")
 }
 
 /// Cross-platform workspace symlink/junction and safe vault lifecycle adapter.
@@ -594,6 +617,120 @@ impl OsWorkspaceLinkAdapter {
         Ok(())
     }
 
+    #[cfg(unix)]
+    fn write_managed_shell_shim(path: &Path, content: &str) -> Result<(), AppError> {
+        // Rule R1: NEVER write through a symlink into the user's primary home.
+        if Self::is_link_or_reparse_point(path) {
+            return Ok(());
+        }
+        if path.exists() {
+            if !path.is_file() {
+                return Ok(());
+            }
+            if let Ok(existing) = fs::read_to_string(path) {
+                if !existing.starts_with(SHELL_BRIDGE_HEADER) {
+                    // Preserve user-authored dotfile untouched.
+                    return Ok(());
+                }
+                if existing == content {
+                    return Ok(());
+                }
+            } else {
+                return Ok(());
+            }
+        }
+        fs::write(path, content).map_err(|e| {
+            AppError::Integration(format!(
+                "failed to write shell HOME bridge '{}': {e}",
+                path.display()
+            ))
+        })
+    }
+
+    #[cfg(unix)]
+    fn ensure_unix_shell_home_bridge(&self, profile_root: &Path) -> Result<(), AppError> {
+        if profile_root == self.primary_home {
+            return Ok(());
+        }
+        fs::create_dir_all(profile_root).map_err(|e| {
+            AppError::Integration(format!(
+                "failed to ensure profile root '{}' for shell bridge: {e}",
+                profile_root.display()
+            ))
+        })?;
+
+        let home_str = self.primary_home.to_string_lossy();
+        let xdg_config = self.primary_home.join(".config");
+        let xdg_data = self.primary_home.join(".local").join("share");
+        let real_zshenv = self.primary_home.join(".zshenv");
+        let real_bash_profile = self.primary_home.join(".bash_profile");
+        let real_bashrc = self.primary_home.join(".bashrc");
+
+        let q_home = posix_single_quote(&home_str);
+        let q_xdg_config = posix_single_quote(&xdg_config.to_string_lossy());
+        let q_xdg_data = posix_single_quote(&xdg_data.to_string_lossy());
+        let q_zshenv = posix_single_quote(&real_zshenv.to_string_lossy());
+        let q_bash_profile = posix_single_quote(&real_bash_profile.to_string_lossy());
+        let q_bashrc = posix_single_quote(&real_bashrc.to_string_lossy());
+
+        let zshenv_content = format!(
+            "{SHELL_BRIDGE_HEADER}\n\
+             # Restores the primary OS HOME for real interactive PTY terminals (no -c) and\n\
+             # non-interactive Antigravity agent command shells so CLI tools (gh, git, ssh,\n\
+             # macOS Keychain, cargo, npm) work across every profile while Antigravity itself\n\
+             # — including Electron's `zsh -ilc` startup env probe — stays strictly isolated.\n\
+             if [[ ( -o interactive && -t 0 && -t 1 && -z \"${{ZSH_EXECUTION_STRING:-}}\" ) || ( -n \"${{ANTIGRAVITY_AGENT:-}}\" && ! -o interactive ) ]]; then\n\
+               if [[ -z \"${{AGSWITCH_PROFILE_HOME:-}}\" ]]; then\n\
+                 export AGSWITCH_PROFILE_HOME=\"$HOME\"\n\
+               fi\n\
+               export HOME={q_home}\n\
+               export XDG_CONFIG_HOME={q_xdg_config}\n\
+               export XDG_DATA_HOME={q_xdg_data}\n\
+               unset ZDOTDIR\n\
+               if [[ -f {q_zshenv} ]]; then\n\
+                 source {q_zshenv}\n\
+               fi\n\
+             fi\n"
+        );
+
+        let bash_profile_content = format!(
+            "{SHELL_BRIDGE_HEADER}\n\
+             case \"$-\" in\n\
+               *i*) [ -t 0 ] && [ -t 1 ] && [ -z \"${{BASH_EXECUTION_STRING:-}}\" ] && _agswitch_restore=1 || _agswitch_restore=0 ;;\n\
+               *) [ -n \"${{ANTIGRAVITY_AGENT:-}}\" ] && _agswitch_restore=1 || _agswitch_restore=0 ;;\n\
+             esac\n\
+             if [ \"$_agswitch_restore\" = \"1\" ]; then\n\
+               [ -z \"${{AGSWITCH_PROFILE_HOME:-}}\" ] && export AGSWITCH_PROFILE_HOME=\"$HOME\"\n\
+               export HOME={q_home}\n\
+               export XDG_CONFIG_HOME={q_xdg_config}\n\
+               export XDG_DATA_HOME={q_xdg_data}\n\
+               [ -f {q_bash_profile} ] && . {q_bash_profile}\n\
+             fi\n\
+             unset _agswitch_restore\n"
+        );
+
+        let bashrc_content = format!(
+            "{SHELL_BRIDGE_HEADER}\n\
+             case \"$-\" in\n\
+               *i*) [ -t 0 ] && [ -t 1 ] && [ -z \"${{BASH_EXECUTION_STRING:-}}\" ] && _agswitch_restore=1 || _agswitch_restore=0 ;;\n\
+               *) [ -n \"${{ANTIGRAVITY_AGENT:-}}\" ] && _agswitch_restore=1 || _agswitch_restore=0 ;;\n\
+             esac\n\
+             if [ \"$_agswitch_restore\" = \"1\" ]; then\n\
+               [ -z \"${{AGSWITCH_PROFILE_HOME:-}}\" ] && export AGSWITCH_PROFILE_HOME=\"$HOME\"\n\
+               export HOME={q_home}\n\
+               export XDG_CONFIG_HOME={q_xdg_config}\n\
+               export XDG_DATA_HOME={q_xdg_data}\n\
+               [ -f {q_bashrc} ] && . {q_bashrc}\n\
+             fi\n\
+             unset _agswitch_restore\n"
+        );
+
+        Self::write_managed_shell_shim(&profile_root.join(".zshenv"), &zshenv_content)?;
+        Self::write_managed_shell_shim(&profile_root.join(".bash_profile"), &bash_profile_content)?;
+        Self::write_managed_shell_shim(&profile_root.join(".bashrc"), &bashrc_content)?;
+        Ok(())
+    }
+
     fn rescue_standalone_conversations(src_ag: &Path, dst_ag: &Path) {
         let src_conv = src_ag.join("conversations");
         let dst_conv = dst_ag.join("conversations");
@@ -682,6 +819,16 @@ impl WorkspaceLinkPort for OsWorkspaceLinkAdapter {
             {
                 Self::remove_link_only(&link_path)?;
             }
+        }
+
+        // On Unix (macOS/Linux), install a managed shell HOME bridge (.zshenv / .bash_profile /
+        // .bashrc) inside the isolated profile root so interactive terminals and Antigravity
+        // agent shells restore the user's primary HOME (fixing macOS Keychain Not Found errors,
+        // gh/git/ssh auth, and duplicated .cargo/.npm caches) while Antigravity itself stays
+        // isolated under `<profile>`.
+        #[cfg(unix)]
+        {
+            self.ensure_unix_shell_home_bridge(Path::new(&profile.root_path))?;
         }
 
         Ok(())
@@ -1624,6 +1771,73 @@ mod tests {
             .ensure_os_runtime_links(&profile)
             .map_err(|e| e.to_string())?;
         assert!(real_marker.exists());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_shell_home_bridge_writes_safely_and_respects_user_files() -> Result<(), String> {
+        let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let primary_home = tmp.path().join("o'brien home");
+        let vault_root = tmp.path().join("vault_gn");
+        fs::create_dir_all(&primary_home).map_err(|e| e.to_string())?;
+        let primary_zshenv = primary_home.join(".zshenv");
+        fs::write(&primary_zshenv, "# primary user zshenv\n").map_err(|e| e.to_string())?;
+
+        let adapter = OsWorkspaceLinkAdapter::new(primary_home.clone());
+        let profile = AccountProfile::create_isolated(
+            AccountId::new("gn").map_err(|e| e.to_string())?,
+            "GN".to_owned(),
+            String::new(),
+            "#6FD8EE".to_owned(),
+            vault_root.to_string_lossy().into_owned(),
+        );
+
+        adapter
+            .ensure_os_runtime_links(&profile)
+            .map_err(|e| e.to_string())?;
+
+        let zshenv_path = vault_root.join(".zshenv");
+        let bash_profile_path = vault_root.join(".bash_profile");
+        let bashrc_path = vault_root.join(".bashrc");
+        assert!(zshenv_path.is_file());
+        assert!(bash_profile_path.is_file());
+        assert!(bashrc_path.is_file());
+
+        let zshenv = fs::read_to_string(&zshenv_path).map_err(|e| e.to_string())?;
+        assert!(zshenv.starts_with(SHELL_BRIDGE_HEADER));
+        assert!(zshenv.contains("o'\\''brien home"));
+        assert!(zshenv.contains("ANTIGRAVITY_AGENT"));
+        assert!(zshenv.contains("-t 0 && -t 1"));
+        assert!(zshenv.contains("ZSH_EXECUTION_STRING"));
+        assert!(zshenv.contains("unset ZDOTDIR"));
+
+        // User-authored dotfile without AGY Swap header MUST NOT be overwritten
+        fs::write(&bashrc_path, "# custom user bashrc\n").map_err(|e| e.to_string())?;
+        adapter
+            .ensure_os_runtime_links(&profile)
+            .map_err(|e| e.to_string())?;
+        let bashrc = fs::read_to_string(&bashrc_path).map_err(|e| e.to_string())?;
+        assert_eq!(bashrc, "# custom user bashrc\n");
+
+        // Symlinked dotfile pointing into primary home MUST NEVER be written through
+        fs::remove_file(&zshenv_path).map_err(|e| e.to_string())?;
+        std::os::unix::fs::symlink(&primary_zshenv, &zshenv_path).map_err(|e| e.to_string())?;
+        adapter
+            .ensure_os_runtime_links(&profile)
+            .map_err(|e| e.to_string())?;
+        let primary_after = fs::read_to_string(&primary_zshenv).map_err(|e| e.to_string())?;
+        assert_eq!(primary_after, "# primary user zshenv\n");
+
+        // Deleting the isolated vault MUST preserve primary_home/.zshenv untouched (Rule R1)
+        adapter
+            .delete_vault_directory_safely(&profile.root_path)
+            .map_err(|e| e.to_string())?;
+        assert!(!vault_root.exists());
+        assert_eq!(
+            fs::read_to_string(&primary_zshenv).map_err(|e| e.to_string())?,
+            "# primary user zshenv\n"
+        );
         Ok(())
     }
 }

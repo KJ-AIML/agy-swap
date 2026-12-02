@@ -4,41 +4,44 @@
 
 # AGY Swap
 
-**Switch Google Antigravity accounts in one click — without touching OAuth tokens.**<br>
-A native macOS and Windows menu-bar instrument and paired CLI, built in Rust with GPUI.
+**Switch between separate Google Antigravity workspaces and accounts in one click — without touching OAuth tokens.**<br>
+A native macOS and Windows menu-bar profile switcher and paired CLI, built in Rust with GPUI.
 
-[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-242A33?logo=apple&logoColor=white)](#macos)
-[![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11-243EB5?logo=windows11&logoColor=white)](#windows)
-[![Rust 1.99](https://img.shields.io/badge/Rust-1.99%20%C2%B7%20Ed.%202024-CE422B?logo=rust&logoColor=white)](rust-toolchain.toml)
-[![GPUI](https://img.shields.io/badge/UI-GPUI%2C%20no%20web%20view-10B981)](https://github.com/zed-industries/zed/tree/main/crates/gpui)
-[![License: MIT](https://img.shields.io/badge/license-MIT-199e70)](LICENSE)
+[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-242A33?style=flat-square&logo=apple&logoColor=white)](#macos)
+[![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11-243EB5?style=flat-square&logo=windows11&logoColor=white)](#windows)
+[![Rust 1.99](https://img.shields.io/badge/Rust-1.99%20%C2%B7%20Ed.%202024-CE422B?style=flat-square&logo=rust&logoColor=white)](rust-toolchain.toml)
+[![GPUI](https://img.shields.io/badge/UI-GPUI%2C%20no%20web%20view-10B981?style=flat-square)](https://github.com/zed-industries/zed/tree/main/crates/gpui)
+[![License: MIT](https://img.shields.io/badge/license-MIT-199e70?style=flat-square)](LICENSE)
 
 <p>
-  <b><a href="#install">Install</a></b> · <a href="#highlights">Highlights</a> · <a href="#how-it-works">Architecture</a> · <a href="#cli">CLI</a> · <a href="#safety-and-privacy">Safety (R1–R5)</a> · <a href="docs/architecture-tour.md">Isokit Tour</a>
+  <b><a href="#install">Install</a></b> · <a href="#highlights">Highlights</a> · <a href="#how-it-works">Architecture</a> · <a href="#cli">CLI</a> · <a href="#safety-privacy-and-responsible-use">Safety &amp; ToS</a> · <a href="docs/architecture-tour.md">Isokit Tour</a>
 </p>
 
 <br>
 
 <img src="docs/media/agy-swap-demo.gif" width="820" alt="AGY Swap animated walkthrough showing Dark Overview, Local Activity 5h timers, PHOSPHOR Orb Lab, App Settings, and Light Overview">
 
-<sub>Native GPU-rendered GPUI popover (no Electron, no WebView, ~4 MB release bundle) — Dark &amp; Light themes, 5h local timers, and per-account PHOSPHOR LED orbs.</sub>
+<sub>Native GPU-rendered GPUI popover (no Electron, no WebView, ~4 MB release bundle) — Dark &amp; Light themes, local usage timers, and per-profile PHOSPHOR LED orbs.</sub>
 
 </div>
 
+> [!IMPORTANT]
+> **Responsible Use &amp; Google Antigravity Terms:** AGY Swap launches the **unmodified official Antigravity app** inside standard isolated OS profile directories (`--user-data-dir` / `HOME`) and **never** reads OAuth tokens, modifies binaries, or proxies models. It is designed solely for managing your own legitimate separate Google accounts (for example, **Work** vs. **Personal** or **Client** profiles) on one machine. **Do not** use AGY Swap to circumvent quotas or rate limits, pool/share individual entitlements across multiple users, or otherwise violate the [Google Antigravity Terms of Service](https://antigravity.google/terms/).
+
 ## What it is
 
-Running multiple Google Antigravity accounts usually means signing out, clearing caches, or juggling fragile shell wrappers. **AGY Swap** sits quietly in your macOS Menu Bar (or Windows System Tray) and launches each account inside its own isolated `--user-data-dir` and home directory while keeping your primary OS profile untouched.
+Working across separate Google Antigravity accounts (such as a Google Workspace work account and a personal account) usually means signing out, clearing caches, or juggling fragile shell wrappers. **AGY Swap** sits quietly in your macOS Menu Bar (or Windows System Tray) and launches each profile inside its own isolated `--user-data-dir` and profile directory while keeping your primary OS profile untouched.
 
-Built with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) and structured using [`rust-product-skills`](https://github.com/KJ-AIML/rust-product-skills) (`L0`–`L5` layered workspace, zero `unsafe`, zero `.unwrap()`/`panic!`, enforced by `xtask verify`), AGY Swap gives you **honest local telemetry** — real 5-hour rolling reset timers (`H:MM`) and exact 7-day call/token counts from local transcripts — with **zero OAuth token reads** and zero private API scraping.
+Built with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) and structured using [`rust-product-skills`](https://github.com/KJ-AIML/rust-product-skills) (`L0`–`L5` layered workspace, zero `unsafe`, zero `.unwrap()`/`panic!`, enforced by `xtask verify`), AGY Swap provides **honest local telemetry** — rolling 5-hour activity timers (`H:MM`) and exact 7-day call/token counts parsed purely from local transcripts — with **zero OAuth token reads** and zero private API scraping.
 
 ## Highlights
 
-- **One-click account swapping & parallel sessions.** Switch cleanly between accounts (`Switch Active` closes the previous window and opens the next) or run two accounts side-by-side (`Open Alongside`) with live `LIVE` / `READY` / `5H LIMIT` status detection.
-- **Honest local 5-hour rolling timers — never guessed `%`.** Displays hardware dot-matrix countdown clocks (`5:00 ready` → `2:26 left`) and segmented LED bars for **Gemini Models** and **Claude & GPT**, plus exact 5h/7d call counts, token totals, and detected model IDs read purely from local `transcript.jsonl`.
-- **Optional Shared Chats & Skills.** Toggle **Shared Chats** per secondary profile to link `.gemini/{antigravity, config, skills}` to your primary profile via POSIX symlinks (macOS) or NTFS directory junctions (Windows), while keeping login vaults and `UserData` strictly isolated.
-- **Custom PHOSPHOR LED Orbs per profile.** Pick from 12 GPU-rendered dot-matrix animations (`Analysing`, `Orbital`, `Equalizer`, `Pulse`, `Radar`, `Verified`, …) across 5 phosphor themes per account — or leave on `Auto Status`.
-- **Full or Compact layout + Dark & Light themes.** Switch live between **Full (2-Column)** (`680×524`) and **Compact (Switcher Only)** (`320×420`), **Samo Obsidian (Dark)** and **Samo Alabaster (Light)**, plus a one-click **Hide Emails** privacy toggle for screen sharing.
-- **Safe Sandbox Mode.** Test every UI page, CLI command, and rotation flow without touching your live Antigravity session via `--sandbox` and `./scripts/test-safe.sh` (macOS) or `.\scripts\test-safe.ps1` (Windows).
+- **One-click profile switching &amp; side-by-side workspaces.** Switch cleanly between Work, Personal, or Client profiles (`Switch Active` closes the previous window and opens the next) or open two profiles side-by-side (`Open Alongside`) with live `LIVE` / `READY` / `PAUSED` status detection.
+- **macOS Shell HOME Bridge (no Keychain errors in terminal).** Keeps Antigravity's own app process strictly isolated under `<profile>` (zero `SSH_CONNECTION` spoofing, zero shared Keychain leakage), while a managed `.zshenv` / `.bashrc` bridge restores your primary `HOME`, `XDG_*`, and macOS Keychain inside interactive terminals and agent shells so `gh`, `git`, `ssh`, `cargo`, and `npm` work across every profile with zero `"Keychain Not Found"` popups.
+- **Isolated profiles by default (optional Shared Chats).** New profiles start completely isolated (`UserData`, chats, skills, and login vaults separated). Power users can explicitly opt in to **Shared Chats** per profile via POSIX symlinks (macOS) or NTFS directory junctions (Windows).
+- **Honest local 5-hour activity timers — never guessed `%`.** Displays hardware dot-matrix countdown clocks (`5:00 ready` → `2:26 left`) and segmented LED bars for **Gemini Models** and **Claude &amp; GPT**, plus exact 5h/7d call counts, token totals, and detected model IDs read purely from local `transcript.jsonl`.
+- **Custom PHOSPHOR LED Orbs + Dark/Light themes + Hide Emails.** Pick from 12 GPU-rendered dot-matrix animations across 5 phosphor themes, switch between **Full** (`680×524`) and **Compact** (`320×420`), **Samo Obsidian (Dark)** and **Samo Alabaster (Light)**, plus a one-click **Hide Emails** toggle for screen sharing and built-in GitHub Releases update tracking.
+- **Safe Sandbox Mode.** Test every UI page, CLI command, and profile flow without touching your live Antigravity session via `--sandbox` and `./scripts/test-safe.sh` (macOS) or `.\scripts\test-safe.ps1` (Windows).
 
 <table>
   <tr>
@@ -79,6 +82,7 @@ Every UI button and CLI command flows through the same `L4 Engine::execute` entr
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/media/architecture-isokit-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/media/architecture-isokit-light.png">
     <img src="docs/media/architecture-isokit-light.png" width="860" alt="Clarify isokit isometric architecture diagram showing AGY Swap GPUI/CLI dispatching commands through L4 Engine R1-R5 Guard, L2 Domain 5h Timer, L3 Store, and isolated L5 Vault">
   </picture>
   <br>
@@ -103,7 +107,7 @@ Pre-built downloads are published on [GitHub Releases](https://github.com/KJ-AIM
 
 Requires macOS 13+ (Apple Silicon tested), Xcode Command Line Tools (`xcode-select --install`), and [rustup](https://rustup.rs) (toolchain pinned in [`rust-toolchain.toml`](rust-toolchain.toml)).
 
-**Pre-built:** download `AGY-Swap-v0.1.3-macos-arm64.dmg` (and optional `agswitch-cli-v0.1.3-macos-arm64.tar.gz`) from [GitHub Releases](https://github.com/KJ-AIML/agy-swap/releases), verify against `SHA256SUMS-macos-arm64.txt`, and drag **AGY Swap** into `/Applications`.
+**Pre-built:** download `AGY-Swap-v0.1.4-macos-arm64.dmg` (and optional `agswitch-cli-v0.1.4-macos-arm64.tar.gz`) from [GitHub Releases](https://github.com/KJ-AIML/agy-swap/releases), verify against `SHA256SUMS-macos-arm64.txt`, and drag **AGY Swap** into `/Applications`.
 
 **From source:**
 ```sh
@@ -165,15 +169,15 @@ Both the desktop app and the `agswitch` CLI share the exact same `Engine` and au
 ```sh
 agswitch status                          # active session, 5h timers, 7d calls/tokens
 agswitch status --json                   # machine-readable snapshot
-agswitch next                            # smart-rotate to next ready account (skips 5h cooldown)
+agswitch next                            # switch to next available profile (skips paused)
 agswitch switch <profile-id>             # switch active Antigravity window
 agswitch open <profile-id>               # open alongside active session
-agswitch cooldown <profile-id>           # toggle manual 5h cooldown marker
-agswitch share <profile-id> --enabled=true  # toggle Shared Chats symlink/junction
+agswitch cooldown <profile-id>           # toggle local 5h pause reminder
+agswitch share <profile-id> --enabled=true  # opt in to Shared Chats symlink/junction
 agswitch audit --limit 20                # inspect redacted R1–R5 audit log
 ```
 
-## Safety and privacy
+## Safety, privacy, and responsible use
 
 AGY Swap enforces five non-negotiable engine rules (`R1`–`R5`), verified automatically by unit tests and `./scripts/test-safe.sh`:
 
@@ -184,6 +188,11 @@ AGY Swap enforces five non-negotiable engine rules (`R1`–`R5`), verified autom
 | **R3** | Every command runs behind a `CatchUnwind` panic boundary — no panic can crash the app or corrupt JSON state. |
 | **R4** | Destructive actions (deleting an isolated vault on disk, resetting Google login) require explicit confirmation (`--yes` in CLI or modal confirm in UI). |
 | **R5** | Default-deny `CommandRegistry` with centralized audit logging for every mutation. |
+
+### Terms alignment (`antigravity.google/terms`)
+
+- **Unmodified runtime only:** AGY Swap launches the official Antigravity application directly and never patches binaries, extracts credentials, or proxies model requests.
+- **Individual workspace separation:** Intended for switching between your own separate accounts (e.g., work and personal) on a single machine — never for sharing/pooling individual entitlements across multiple users or circumventing service limits.
 
 ## Development & verification
 

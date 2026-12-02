@@ -44,7 +44,7 @@ enum Commands {
     Status,
     /// List configured accounts
     List,
-    /// Smart-switch to the next ready account (auto-skips 5h cooldowns)
+    /// Switch to the next available profile (skips paused profiles)
     Next,
     /// Switch active Antigravity session to a specific account ID
     Switch { profile_id: String },
@@ -52,19 +52,19 @@ enum Commands {
     Open { profile_id: String },
     /// Gracefully stop a running account instance and its orphan sidecars
     Stop { profile_id: String },
-    /// Add a new isolated account vault
+    /// Add a new isolated profile vault
     Add {
         name: String,
         #[arg(long, default_value = "")]
         subtitle: String,
         #[arg(long)]
         tier: Option<String>,
-        #[arg(long, default_value_t = true)]
+        #[arg(long, default_value_t = false)]
         shared_chats: bool,
         #[arg(long, default_value_t = false)]
         open_sign_in: bool,
     },
-    /// Toggle 5-hour quota cooldown for an account
+    /// Toggle a local 5-hour pause reminder for a profile
     Cooldown { profile_id: String },
     /// Enable or disable shared chats/skills links for an isolated account
     Share {
