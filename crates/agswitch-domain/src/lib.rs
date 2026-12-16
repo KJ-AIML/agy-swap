@@ -231,6 +231,72 @@ pub fn build_launch_spec(
     }
 }
 
+/// Build an OS-appropriate isolated `LaunchSpec` for the official `agy` CLI binary without
+/// touching OAuth tokens or modifying the binary. Enables running `agy` CLI under one profile
+/// while the Antigravity Desktop App runs independently under another profile.
+pub fn build_cli_launch_spec(
+    profile: &AccountProfile,
+    agy_cli_bin_path: &str,
+    args: &[String],
+    os: RuntimeOs,
+) -> LaunchSpec {
+    if profile.is_default_profile {
+        let env_removals = match os {
+            RuntimeOs::Windows => vec!["SSH_CONNECTION".to_owned()],
+            RuntimeOs::MacOs | RuntimeOs::Linux => vec![
+                "SSH_CONNECTION".to_owned(),
+                "XDG_CONFIG_HOME".to_owned(),
+                "XDG_DATA_HOME".to_owned(),
+                "ZDOTDIR".to_owned(),
+                "AGSWITCH_PROFILE_HOME".to_owned(),
+            ],
+        };
+        return LaunchSpec {
+            exe_path: agy_cli_bin_path.to_owned(),
+            arguments: args.to_vec(),
+            env_overrides: BTreeMap::new(),
+            env_removals,
+            dirs_to_ensure: Vec::new(),
+        };
+    }
+
+    let root = join_os_path(&profile.root_path, &[], os);
+    let mut env = BTreeMap::new();
+    let mut env_removals = Vec::new();
+
+    let dirs = match os {
+        RuntimeOs::Windows => {
+            let roaming = join_os_path(&root, &["AppData", "Roaming"], os);
+            let local = join_os_path(&root, &["AppData", "Local"], os);
+            env.insert("SSH_CONNECTION".to_owned(), MOCK_SSH_CONNECTION.to_owned());
+            env.insert("USERPROFILE".to_owned(), root.clone());
+            env.insert("APPDATA".to_owned(), roaming.clone());
+            env.insert("LOCALAPPDATA".to_owned(), local.clone());
+            vec![root, roaming, local]
+        }
+        RuntimeOs::MacOs | RuntimeOs::Linux => {
+            let xdg_config = join_os_path(&root, &[".config"], os);
+            let xdg_data = join_os_path(&root, &[".local", "share"], os);
+            let gemini_dir = join_os_path(&root, &[".gemini"], os);
+            env_removals.push("SSH_CONNECTION".to_owned());
+            env_removals.push("AGSWITCH_PROFILE_HOME".to_owned());
+            env.insert("HOME".to_owned(), root.clone());
+            env.insert("XDG_CONFIG_HOME".to_owned(), xdg_config.clone());
+            env.insert("XDG_DATA_HOME".to_owned(), xdg_data.clone());
+            env.insert("ZDOTDIR".to_owned(), root.clone());
+            vec![root, xdg_config, xdg_data, gemini_dir]
+        }
+    };
+
+    LaunchSpec {
+        exe_path: agy_cli_bin_path.to_owned(),
+        arguments: args.to_vec(),
+        env_overrides: env,
+        env_removals,
+        dirs_to_ensure: dirs,
+    }
+}
+
 /// Generate a unique URL/slug-safe profile ID.
 pub fn slugify(raw: &str, existing_ids: &[String]) -> String {
     let existing_lower: BTreeSet<String> = existing_ids
@@ -1236,6 +1302,34 @@ mod tests {
                 .iter()
                 .any(|k| k == "XDG_CONFIG_HOME")
         );
+
+        let cli_args = vec!["-p".to_owned(), "hello".to_owned()];
+        let mac_cli = build_cli_launch_spec(&mac_p, "/usr/local/bin/agy", &cli_args, RuntimeOs::MacOs);
+        assert_eq!(mac_cli.exe_path, "/usr/local/bin/agy");
+        assert_eq!(mac_cli.arguments, cli_args);
+        assert_eq!(
+            mac_cli.env_overrides.get("HOME").map(String::as_str),
+            Some("/Users/dev/AgSwitch/Work")
+        );
+        assert_eq!(
+            mac_cli.env_overrides.get("ZDOTDIR").map(String::as_str),
+            Some("/Users/dev/AgSwitch/Work")
+        );
+        assert!(!mac_cli.env_overrides.contains_key("SSH_CONNECTION"));
+
+        let default_profile = AccountProfile::create_default();
+        let default_cli =
+            build_cli_launch_spec(&default_profile, "/usr/local/bin/agy", &cli_args, RuntimeOs::MacOs);
+        assert!(default_cli.env_overrides.is_empty());
+        assert!(default_cli.env_removals.iter().any(|k| k == "ZDOTDIR"));
+        assert!(default_cli.env_removals.iter().any(|k| k == "AGSWITCH_PROFILE_HOME"));
+
+        let win_cli = build_cli_launch_spec(&win_p, r"C:\bin\agy.exe", &cli_args, RuntimeOs::Windows);
+        assert_eq!(
+            win_cli.env_overrides.get("USERPROFILE").map(String::as_str),
+            Some(r"C:\AntigravityProfiles\Acc2")
+        );
+        assert_eq!(win_cli.arguments, cli_args);
         Ok(())
     }
 

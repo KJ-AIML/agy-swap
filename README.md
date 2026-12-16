@@ -37,6 +37,7 @@ Built with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) a
 ## Highlights
 
 - **One-click profile switching &amp; side-by-side workspaces.** Switch cleanly between Work, Personal, or Client profiles (`Switch Active` closes the previous window and opens the next) or open two profiles side-by-side (`Open Alongside`) with live `LIVE` / `READY` / `PAUSED` status detection.
+- **Independent `agy` CLI multi-profile switching.** Keep your Antigravity Desktop App on Account A while running the official `agy` CLI on Account B simultaneously (`agswitch cli use <profile>` + `agys` / `agy` wrapper, or one-click **`Use CLI`** in the Desktop popover) — zero OAuth token reads, zero binary patching.
 - **macOS Shell HOME Bridge (no Keychain errors in terminal).** Keeps Antigravity's own app process strictly isolated under `<profile>` (zero `SSH_CONNECTION` spoofing, zero shared Keychain leakage), while a managed `.zshenv` / `.bashrc` bridge restores your primary `HOME`, `XDG_*`, and macOS Keychain inside interactive terminals and agent shells so `gh`, `git`, `ssh`, `cargo`, and `npm` work across every profile with zero `"Keychain Not Found"` popups.
 - **Isolated profiles by default (optional Shared Chats).** New profiles start completely isolated (`UserData`, chats, skills, and login vaults separated). Power users can explicitly opt in to **Shared Chats** per profile via POSIX symlinks (macOS) or NTFS directory junctions (Windows).
 - **Honest local 5-hour activity timers — never guessed `%`.** Displays hardware dot-matrix countdown clocks (`5:00 ready` → `2:26 left`) and segmented LED bars for **Gemini Models** and **Claude &amp; GPT**, plus exact 5h/7d call counts, token totals, and detected model IDs read purely from local `transcript.jsonl`.
@@ -107,7 +108,7 @@ Pre-built downloads are published on [GitHub Releases](https://github.com/KJ-AIM
 
 Requires macOS 13+ (Apple Silicon tested), Xcode Command Line Tools (`xcode-select --install`), and [rustup](https://rustup.rs) (toolchain pinned in [`rust-toolchain.toml`](rust-toolchain.toml)).
 
-**Pre-built:** download `AGY-Swap-v0.1.4-macos-arm64.dmg` (and optional `agswitch-cli-v0.1.4-macos-arm64.tar.gz`) from [GitHub Releases](https://github.com/KJ-AIML/agy-swap/releases), verify against `SHA256SUMS-macos-arm64.txt`, and drag **AGY Swap** into `/Applications`.
+**Pre-built:** download `AGY-Swap-v0.1.5-macos-arm64.dmg` (and optional `agswitch-cli-v0.1.5-macos-arm64.tar.gz`) from [GitHub Releases](https://github.com/KJ-AIML/agy-swap/releases), verify against `SHA256SUMS-macos-arm64.txt`, and drag **AGY Swap** into `/Applications`.
 
 **From source:**
 ```sh
@@ -128,10 +129,10 @@ cargo run -p agswitch-desktop -- --sandbox       # isolated sandbox (never touch
 
 Requires Windows 10/11 (`x86_64`).
 
-**Pre-built:** download `AGY-Swap-v0.1.1-windows-x86_64.zip` from [GitHub Releases](https://github.com/KJ-AIML/agy-swap/releases), check it against `SHA256SUMS-windows-x86_64.txt`, extract it anywhere, and run `AGY Swap\agswitch-desktop.exe`. The app lives in the System Tray (on Windows 11, new tray icons start in the `^` overflow; drag it onto the taskbar to pin it). `AGY Swap\agswitch.exe` is the CLI.
+**Pre-built:** download `AGY-Swap-v0.1.5-windows-x86_64.zip` from [GitHub Releases](https://github.com/KJ-AIML/agy-swap/releases), check it against `SHA256SUMS-windows-x86_64.txt`, extract it anywhere, and run `AGY Swap\agswitch-desktop.exe`. The app lives in the System Tray (on Windows 11, new tray icons start in the `^` overflow; drag it onto the taskbar to pin it). `AGY Swap\agswitch.exe` is the CLI.
 
 ```powershell
-(Get-FileHash .\AGY-Swap-v0.1.1-windows-x86_64.zip -Algorithm SHA256).Hash.ToLower()
+(Get-FileHash .\AGY-Swap-v0.1.5-windows-x86_64.zip -Algorithm SHA256).Hash.ToLower()
 Get-Content .\SHA256SUMS-windows-x86_64.txt
 ```
 
@@ -167,7 +168,7 @@ cargo run -p agswitch-desktop -- --sandbox       # isolated sandbox (never touch
 Both the desktop app and the `agswitch` CLI share the exact same `Engine` and audit trail:
 
 ```sh
-agswitch status                          # active session, 5h timers, 7d calls/tokens
+agswitch status                          # active desktop & CLI profiles, 5h timers, 7d calls/tokens
 agswitch status --json                   # machine-readable snapshot
 agswitch next                            # switch to next available profile (skips paused)
 agswitch switch <profile-id>             # switch active Antigravity window
@@ -175,6 +176,14 @@ agswitch open <profile-id>               # open alongside active session
 agswitch cooldown <profile-id>           # toggle local 5h pause reminder
 agswitch share <profile-id> --enabled=true  # opt in to Shared Chats symlink/junction
 agswitch audit --limit 20                # inspect redacted R1–R5 audit log
+
+# Independent `agy` CLI multi-profile switching (separate from Desktop App)
+agswitch cli use <profile>               # set active `agy` CLI profile (matches id or name)
+agswitch cli login --profile <profile>   # sign in official `agy` CLI under an isolated profile
+agswitch cli status                      # check active `agy` CLI login status
+agswitch cli usage                       # check active `agy` CLI quota
+agswitch cli run [--profile <p>] -- ...  # run official `agy` CLI under active or one-shot profile
+agswitch cli shell-init                  # print `agys()` / `agy()` shell wrapper for ~/.zshrc
 ```
 
 ## Safety, privacy, and responsible use

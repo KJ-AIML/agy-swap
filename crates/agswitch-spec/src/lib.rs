@@ -20,6 +20,8 @@ pub enum CommandId {
     ToggleCooldown,
     SetSharedChats,
     ResetLogin,
+    SetCliProfile,
+    ResolveCliLaunch,
     ListAudit,
 }
 
@@ -38,6 +40,8 @@ impl CommandId {
             Self::ToggleCooldown => "toggle_cooldown",
             Self::SetSharedChats => "set_shared_chats",
             Self::ResetLogin => "reset_login",
+            Self::SetCliProfile => "set_cli_profile",
+            Self::ResolveCliLaunch => "resolve_cli_launch",
             Self::ListAudit => "list_audit",
         }
     }
@@ -159,6 +163,8 @@ pub struct SwitcherConfig {
     pub profiles_root_dir: String,
     pub antigravity_bin_path: String,
     pub last_active_profile_id: Option<String>,
+    #[serde(default)]
+    pub active_cli_profile_id: Option<String>,
     pub hide_default_profile: bool,
     pub ignored_profile_paths: Vec<String>,
     pub profiles: Vec<AccountProfile>,
@@ -335,6 +341,8 @@ pub struct AccountView {
     pub is_running: bool,
     pub running_pids: Vec<u32>,
     pub is_sole_active: bool,
+    #[serde(default)]
+    pub is_cli_active: bool,
     pub is_authenticated: bool,
     pub is_shared_chats: bool,
     pub tier: AccountTier,
@@ -373,6 +381,10 @@ pub struct DashboardSnapshot {
     pub profiles_root_dir: String,
     pub hide_default_profile: bool,
     pub active_names: Vec<String>,
+    #[serde(default)]
+    pub active_cli_profile_id: Option<String>,
+    #[serde(default)]
+    pub active_cli_profile_name: Option<String>,
     pub next_account_id: Option<String>,
     pub next_account_name: Option<String>,
     pub active_context_tokens: u64,
@@ -451,6 +463,12 @@ pub enum CommandRequest {
     ToggleCooldown { profile_id: String },
     SetSharedChats { profile_id: String, enabled: bool },
     ResetLogin { profile_id: String, launch_alongside: bool },
+    SetCliProfile { profile_id: String },
+    ResolveCliLaunch {
+        profile_id: Option<String>,
+        args: Vec<String>,
+        agy_cli_bin_path: String,
+    },
     ListAudit { limit: usize },
 }
 
@@ -469,6 +487,8 @@ impl CommandRequest {
             Self::ToggleCooldown { .. } => CommandId::ToggleCooldown,
             Self::SetSharedChats { .. } => CommandId::SetSharedChats,
             Self::ResetLogin { .. } => CommandId::ResetLogin,
+            Self::SetCliProfile { .. } => CommandId::SetCliProfile,
+            Self::ResolveCliLaunch { .. } => CommandId::ResolveCliLaunch,
             Self::ListAudit { .. } => CommandId::ListAudit,
         }
     }
@@ -509,6 +529,15 @@ pub enum CommandResponse {
     },
     LoginReset {
         profile_id: String,
+    },
+    CliProfileUpdated {
+        profile_id: String,
+        profile_name: String,
+    },
+    CliLaunchReady {
+        profile_id: String,
+        profile_name: String,
+        spec: LaunchSpec,
     },
     AuditLog(Vec<AuditEntry>),
 }

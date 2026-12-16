@@ -16,6 +16,7 @@ use agswitch_spec::{
     CommandResponse, DashboardSnapshot, DeleteAccountInput, SingleModelUsage, UpdateAccountInput,
     UpdateCheckState,
 };
+use gpui::prelude::FluentBuilder;
 use gpui::{
     AnyElement, Context, FocusHandle, Focusable, Hsla, InteractiveElement, IntoElement,
     KeyDownEvent, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Window,
@@ -1799,6 +1800,8 @@ impl AgSwitchView {
             let is_running = sel.is_running;
             let is_sole_active = sel.is_sole_active;
             let is_auth = sel.is_authenticated;
+            let is_cli_active = sel.is_cli_active;
+            let id_cli = sel.id.clone();
 
             let primary_label = if !is_auth {
                 "Sign in Google ↗"
@@ -1913,6 +1916,48 @@ impl AgSwitchView {
                                     }
                                 }))
                                 .child(if is_running { "Stop Window" } else { "Alongside ↗" }),
+                        )
+                        .child(
+                            div()
+                                .id("sel-act-cli")
+                                .flex_shrink_0()
+                                .h(px(32.0))
+                                .px(px(10.0))
+                                .rounded(px(9.0))
+                                .bg(if is_cli_active {
+                                    gpui::Hsla::from(rgba(0x6FD8_EE20))
+                                } else {
+                                    p.btn_dark
+                                })
+                                .border_1()
+                                .border_color(if is_cli_active {
+                                    p.accent_cyan
+                                } else {
+                                    p.border_hairline
+                                })
+                                .text_size(px(10.5))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(if is_cli_active {
+                                    p.accent_cyan
+                                } else {
+                                    p.text_secondary
+                                })
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .hover(|s| s.border_color(p.accent_cyan).text_color(p.accent_cyan))
+                                .on_click(cx.listener(move |v, _, _, cx| {
+                                    v.run_command(
+                                        CommandRequest::SetCliProfile {
+                                            profile_id: id_cli.clone(),
+                                        },
+                                        CallerContext::local_interactive(),
+                                        PhaseId::PersistingState,
+                                        cx,
+                                    );
+                                }))
+                                .child(if is_cli_active { "CLI ✓" } else { "Use CLI" }),
                         )
                         .child(
                             div()
@@ -2342,7 +2387,21 @@ impl AgSwitchView {
                                             .text_size(px(8.5))
                                             .text_color(p.text_muted)
                                             .child(tier_short),
-                                    ),
+                                    )
+                                    .when(acc.is_cli_active, |el| {
+                                        el.child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .px(px(4.0))
+                                                .py(px(1.0))
+                                                .rounded(px(4.0))
+                                                .bg(rgba(0x6FD8_EE22))
+                                                .text_size(px(8.0))
+                                                .font_weight(gpui::FontWeight::BOLD)
+                                                .text_color(p.accent_cyan)
+                                                .child("CLI"),
+                                        )
+                                    }),
                             )
                             .child(
                                 div()
@@ -4920,6 +4979,12 @@ fn describe_response(resp: &CommandResponse) -> String {
             }
         }
         CommandResponse::LoginReset { .. } => "Reset login & opened Sign-In".to_owned(),
+        CommandResponse::CliProfileUpdated { profile_name, .. } => {
+            format!("CLI (agy) → {profile_name}")
+        }
+        CommandResponse::CliLaunchReady { profile_name, .. } => {
+            format!("CLI ready ({profile_name})")
+        }
         CommandResponse::AuditLog(_) => "Loaded audit log".to_owned(),
     }
 }

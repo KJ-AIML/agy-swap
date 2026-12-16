@@ -83,6 +83,8 @@ impl CommandRegistry {
         policies.insert(CommandId::ToggleCooldown, AccessPolicy::LocalUser);
         policies.insert(CommandId::SetSharedChats, AccessPolicy::LocalUser);
         policies.insert(CommandId::ResetLogin, AccessPolicy::DestructiveLocalUser);
+        policies.insert(CommandId::SetCliProfile, AccessPolicy::LocalUser);
+        policies.insert(CommandId::ResolveCliLaunch, AccessPolicy::LocalUser);
         policies.insert(CommandId::ListAudit, AccessPolicy::LocalUser);
         Self { policies }
     }
@@ -388,6 +390,48 @@ impl Engine {
                     Some(summary),
                 ))
             }
+            CommandRequest::SetCliProfile { profile_id } => {
+                let mut cfg = self.load_or_init_config()?;
+                let profile = find_profile(&cfg, &profile_id)?.clone();
+                cfg.active_cli_profile_id = Some(profile.id.as_str().to_owned());
+                self.store.save_config(&cfg)?;
+                let summary = format!("Set active agy CLI profile to '{}'", profile.display_name);
+                Ok((
+                    CommandResponse::CliProfileUpdated {
+                        profile_id: profile.id.as_str().to_owned(),
+                        profile_name: profile.display_name,
+                    },
+                    Some(summary),
+                ))
+            }
+            CommandRequest::ResolveCliLaunch {
+                profile_id,
+                args,
+                agy_cli_bin_path,
+            } => {
+                let cfg = self.load_or_init_config()?;
+                let target = if let Some(ref pid) = profile_id {
+                    find_profile(&cfg, pid)?.clone()
+                } else {
+                    resolve_active_cli_profile(&cfg)?.clone()
+                };
+                let spec = domain::build_cli_launch_spec(
+                    &target,
+                    &agy_cli_bin_path,
+                    &args,
+                    self.defaults.runtime_os,
+                );
+                self.workspace.ensure_dirs(&spec.dirs_to_ensure)?;
+                self.workspace.ensure_os_runtime_links(&target)?;
+                Ok((
+                    CommandResponse::CliLaunchReady {
+                        profile_id: target.id.as_str().to_owned(),
+                        profile_name: target.display_name,
+                        spec,
+                    },
+                    None,
+                ))
+            }
         }
     }
 
@@ -517,10 +561,19 @@ impl Engine {
             .map(|p| p.display_name.clone())
             .collect();
 
+        let active_cli_profile = resolve_active_cli_profile(&cfg).ok().cloned();
+        let active_cli_id = active_cli_profile
+            .as_ref()
+            .map(|p| p.id.as_str().to_owned());
+        let active_cli_name = active_cli_profile.map(|p| p.display_name);
+
         let mut accounts = Vec::with_capacity(cfg.profiles.len());
         for p in &cfg.profiles {
             let pids = running_map.get(p.id.as_str()).cloned().unwrap_or_default();
             let is_running = !pids.is_empty();
+            let is_cli_active = active_cli_id
+                .as_deref()
+                .is_some_and(|cid| p.id.eq_ignore_case(cid));
             let is_authenticated = self.workspace.is_authenticated(p);
             let is_shared_chats = self.workspace.is_shared_mode_enabled(p);
             let metrics = usage.by_profile_id.get(p.id.as_str());
@@ -538,6 +591,7 @@ impl Engine {
                 is_running,
                 running_pids: pids,
                 is_sole_active: is_running && running_count == 1,
+                is_cli_active,
                 is_authenticated,
                 is_shared_chats,
                 tier,
@@ -569,6 +623,8 @@ impl Engine {
             profiles_root_dir: cfg.profiles_root_dir,
             hide_default_profile: cfg.hide_default_profile,
             active_names,
+            active_cli_profile_id: active_cli_id,
+            active_cli_profile_name: active_cli_name,
             next_account_id: next_profile.map(|p| p.id.as_str().to_owned()),
             next_account_name: next_profile.map(|p| p.display_name.clone()),
             active_context_tokens: usage.active_context_tokens,
@@ -939,6 +995,13 @@ impl Engine {
         {
             cfg.last_active_profile_id = cfg.profiles.first().map(|p| p.id.as_str().to_owned());
         }
+        if cfg
+            .active_cli_profile_id
+            .as_deref()
+            .is_some_and(|id| profile.id.eq_ignore_case(id))
+        {
+            cfg.active_cli_profile_id = cfg.profiles.first().map(|p| p.id.as_str().to_owned());
+        }
         self.store.save_config(&cfg)?;
 
         let summary = if input.delete_disk_directory {
@@ -995,10 +1058,29 @@ fn find_profile<'a>(
     cfg: &'a SwitcherConfig,
     profile_id: &str,
 ) -> Result<&'a AccountProfile, AppError> {
+    let trimmed = profile_id.trim();
     cfg.profiles
         .iter()
-        .find(|p| p.id.eq_ignore_case(profile_id))
+        .find(|p| p.id.eq_ignore_case(trimmed))
+        .or_else(|| {
+            cfg.profiles
+                .iter()
+                .find(|p| p.display_name.trim().eq_ignore_ascii_case(trimmed))
+        })
         .ok_or_else(|| AppError::NotFound(format!("profile '{profile_id}'")))
+}
+
+fn resolve_active_cli_profile(cfg: &SwitcherConfig) -> Result<&AccountProfile, AppError> {
+    if let Some(ref cid) = cfg.active_cli_profile_id
+        && let Some(found) = cfg.profiles.iter().find(|p| p.id.eq_ignore_case(cid))
+    {
+        return Ok(found);
+    }
+    cfg.profiles
+        .iter()
+        .find(|p| p.is_default_profile)
+        .or_else(|| cfg.profiles.first())
+        .ok_or_else(|| AppError::NotFound("no configured profiles".to_owned()))
 }
 
 const fn extract_rule(err: &AppError) -> Option<RuleId> {
@@ -1404,6 +1486,82 @@ mod engine_tests {
             } => {
                 assert_eq!(target_id, "backup");
                 assert_eq!(closed_count, 1);
+            }
+            other => return Err(format!("unexpected response: {other:?}")),
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn cli_profile_switch_and_launch_spec_independent_of_desktop() -> Result<(), String> {
+        let proc = Arc::new(FakeProcess::new());
+        let ws = Arc::new(FakeWorkspace::new());
+        let (engine, _store) =
+            make_engine(proc, ws, CommandRegistry::default_switcher_registry())?;
+        let _ = engine
+            .execute(
+                CommandRequest::AddAccount(AddAccountInput {
+                    display_name: "Work".to_owned(),
+                    subtitle: "work@example.com".to_owned(),
+                    accent_hex: None,
+                    tier_override: None,
+                    share_chats_and_skills: false,
+                    open_and_sign_in: false,
+                }),
+                CallerContext::local_interactive(),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+
+        // Set CLI profile to `work` while Desktop remains on `default`
+        let set_res = engine
+            .execute(
+                CommandRequest::SetCliProfile {
+                    profile_id: "work".to_owned(),
+                },
+                CallerContext::local_interactive(),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        assert!(matches!(
+            set_res,
+            CommandResponse::CliProfileUpdated { ref profile_id, .. } if profile_id == "work"
+        ));
+
+        let dash = engine
+            .execute(CommandRequest::GetDashboard, CallerContext::local_interactive())
+            .await
+            .map_err(|e| e.to_string())?;
+        match dash {
+            CommandResponse::Dashboard(d) => {
+                assert_eq!(d.active_cli_profile_id.as_deref(), Some("work"));
+                assert_eq!(d.active_cli_profile_name.as_deref(), Some("Work"));
+                assert!(d.accounts.iter().any(|a| a.id == "work" && a.is_cli_active));
+                assert!(d.accounts.iter().any(|a| a.id == "default" && !a.is_cli_active));
+            }
+            other => return Err(format!("unexpected response: {other:?}")),
+        }
+
+        // Resolve CLI launch with no explicit profile_id -> uses active CLI profile (`work`)
+        let launch_res = engine
+            .execute(
+                CommandRequest::ResolveCliLaunch {
+                    profile_id: None,
+                    args: vec!["usage".to_owned(), "--json".to_owned()],
+                    agy_cli_bin_path: "/usr/local/bin/agy".to_owned(),
+                },
+                CallerContext::local_interactive(),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        match launch_res {
+            CommandResponse::CliLaunchReady {
+                profile_id, spec, ..
+            } => {
+                assert_eq!(profile_id, "work");
+                assert_eq!(spec.exe_path, "/usr/local/bin/agy");
+                assert_eq!(spec.arguments, vec!["usage", "--json"]);
+                assert!(spec.env_overrides.contains_key("HOME"));
             }
             other => return Err(format!("unexpected response: {other:?}")),
         }

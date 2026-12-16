@@ -233,6 +233,7 @@ mod tests {
             antigravity_bin_path: "/Applications/Antigravity.app/Contents/MacOS/Antigravity"
                 .to_owned(),
             last_active_profile_id: Some("default".to_owned()),
+            active_cli_profile_id: None,
             hide_default_profile: false,
             ignored_profile_paths: Vec::new(),
             profiles: vec![AccountProfile::create_default()],

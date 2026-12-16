@@ -841,6 +841,18 @@ impl WorkspaceLinkPort for OsWorkspaceLinkAdapter {
         if Path::new(&marker).exists() {
             return true;
         }
+        if !profile.is_default_profile && !profile.root_path.trim().is_empty() {
+            let gemini_dir = Path::new(&profile.root_path).join(".gemini");
+            // Support Antigravity unified standalone tokens and agy CLI file-backed tokens.
+            if gemini_dir.join("jetski-standalone-oauth-token-unified").exists()
+                || gemini_dir
+                    .join("antigravity-cli")
+                    .join("antigravity-oauth-token-unified")
+                    .exists()
+            {
+                return true;
+            }
+        }
         if profile.is_default_profile {
             let install_marker = domain::primary_install_marker_path(&home_str, self.runtime_os);
             return Path::new(&install_marker).exists();
@@ -925,6 +937,19 @@ impl WorkspaceLinkPort for OsWorkspaceLinkAdapter {
         if marker_path.exists() {
             fs::remove_file(marker_path)
                 .map_err(|e| AppError::Integration(format!("remove OAuth marker failed: {e}")))?;
+        }
+        if !profile.root_path.trim().is_empty() {
+            let gemini_dir = Path::new(&profile.root_path).join(".gemini");
+            for extra in [
+                gemini_dir.join("jetski-standalone-oauth-token-unified"),
+                gemini_dir
+                    .join("antigravity-cli")
+                    .join("antigravity-oauth-token-unified"),
+            ] {
+                if extra.exists() {
+                    let _ = fs::remove_file(extra);
+                }
+            }
         }
         if let Some(ud) = domain::user_data_dir(profile, self.runtime_os) {
             let ud_path = Path::new(&ud);
@@ -1151,6 +1176,94 @@ pub fn check_latest_github_release(current_version: &str) -> UpdateCheckState {
         .unwrap_or(UpdateCheckState::Unavailable)
 }
 
+/// Discover the official `agy` CLI executable path across standard OS locations and `PATH`.
+/// Supports explicit override via `AGSWITCH_AGY_CLI_BIN` (used in tests and custom installs).
+pub fn discover_agy_cli_binary(primary_home: &Path) -> Option<String> {
+    if let Ok(override_path) = std::env::var("AGSWITCH_AGY_CLI_BIN")
+        && !override_path.trim().is_empty()
+    {
+        return Some(override_path);
+    }
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    #[cfg(target_os = "windows")]
+    {
+        candidates.push(primary_home.join(".local").join("bin").join("agy.exe"));
+        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+            candidates.push(
+                PathBuf::from(local_app_data)
+                    .join("Programs")
+                    .join("Antigravity")
+                    .join("agy.exe"),
+            );
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        candidates.push(primary_home.join(".local").join("bin").join("agy"));
+        candidates.push(PathBuf::from("/opt/homebrew/bin/agy"));
+        candidates.push(PathBuf::from("/usr/local/bin/agy"));
+    }
+
+    for candidate in candidates {
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().into_owned());
+        }
+    }
+
+    // Fallback: scan PATH for `agy` / `agy.exe`
+    let bin_name = if cfg!(target_os = "windows") {
+        "agy.exe"
+    } else {
+        "agy"
+    };
+    if let Some(path_os) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_os) {
+            let full = dir.join(bin_name);
+            if full.is_file() {
+                return Some(full.to_string_lossy().into_owned());
+            }
+        }
+    }
+
+    None
+}
+
+/// Execute the official `agy` CLI with inherited TTY/stdio under an isolated `LaunchSpec`.
+/// Strips any inherited `ANTIGRAVITY_*` session variables and returns the child exit code.
+pub fn exec_cli_launch_spec(spec: &LaunchSpec) -> Result<i32, AppError> {
+    let exe = Path::new(&spec.exe_path);
+    if !exe.exists() {
+        return Err(AppError::Integration(format!(
+            "Antigravity CLI ('agy') not found at '{}'. Install the official CLI first (see https://antigravity.google/docs/install?tab=cli).",
+            spec.exe_path
+        )));
+    }
+
+    let mut cmd = Command::new(exe);
+    cmd.args(&spec.arguments)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
+
+    for (k, _) in std::env::vars() {
+        if k.starts_with("ANTIGRAVITY_") {
+            cmd.env_remove(&k);
+        }
+    }
+    for key in &spec.env_removals {
+        cmd.env_remove(key);
+    }
+    for (k, v) in &spec.env_overrides {
+        cmd.env(k, v);
+    }
+
+    let status = cmd
+        .status()
+        .map_err(|e| AppError::Integration(format!("failed to run agy CLI '{}': {e}", spec.exe_path)))?;
+    Ok(status.code().unwrap_or(1))
+}
+
 /// Open an `https://` URL in the user's default browser.
 pub fn open_url_in_browser(url: &str) -> Result<(), AppError> {
     if !url.starts_with("https://") {
@@ -1281,6 +1394,7 @@ pub mod sandbox {
                 profiles_root_dir: profiles_root.to_string_lossy().into_owned(),
                 antigravity_bin_path: "/sandbox/Antigravity".to_owned(),
                 last_active_profile_id: Some("default".to_owned()),
+                active_cli_profile_id: Some("default".to_owned()),
                 hide_default_profile: false,
                 ignored_profile_paths: Vec::new(),
                 profiles: vec![primary, trade, work],

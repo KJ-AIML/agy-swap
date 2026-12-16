@@ -5,10 +5,15 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     name: Verify (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -22,3 +27,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Run xtask verify (layers, purity, clippy, tests)
         run: cargo run -p xtask -- verify
+      - name: Run safe E2E checks (macOS)
+        if: runner.os == 'macOS'
+        run: ./scripts/test-safe.sh
+      - name: Run safe E2E checks (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File .\scripts\test-safe.ps1

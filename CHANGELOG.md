@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.5] — Independent `agy` CLI Multi-Profile Switching & CI/CD Hardening
+
+### Independent `agy` CLI Switching (macOS & Windows)
+- **Run Desktop App & `agy` CLI on separate accounts simultaneously**: New `agswitch cli` command family (`use`, `run`, `login`, `logout`, `status`, `usage`, `shell-init`) launches the unmodified official `agy` CLI binary inside any isolated profile (`HOME` / `USERPROFILE` + stripped `ANTIGRAVITY_*`) without affecting your running Antigravity Desktop App session or touching OAuth tokens (Rule R2).
+- **One-click Desktop UI controls**: Added a cyan **`CLI`** badge on the active CLI profile row and a **`Use CLI` / `CLI ✓`** toggle button in the Overview panel so you can assign the `agy` CLI profile straight from the menu bar / tray popover.
+- **Friendly profile lookup & unified token detection**: Profile resolution now matches by profile `id` or `display_name` (case-insensitive, e.g. `agswitch cli use SC` or `agswitch cli use Beck`), and existence-only auth checks recognize Antigravity's unified token markers (`jetski-standalone-oauth-token-unified` and `antigravity-cli/antigravity-oauth-token-unified`).
+- **Shell wrapper helper (`agswitch cli shell-init`)**: Generates `agys()` and optional `agy()` shell functions for `~/.zshrc` / `~/.bashrc` with zero recursion.
+
+### CI/CD & Testing
+- **Hardened GitHub Actions CI & Release pipelines**:
+  - `.github/workflows/ci.yml` now runs `xtask verify` plus safe E2E suites (`./scripts/test-safe.sh` on macOS and `.\scripts\test-safe.ps1` on Windows) with concurrency cancellation and timeouts.
+  - `.github/workflows/release.yml` builds and packages **macOS (arm64)** and **Windows (x86_64)** automatically on every `v*` tag, and publishes available platform artifacts even if one hosted runner hits a temporary capacity hiccup (with `--clobber` support on re-run).
+- **New E2E coverage**: Added `[3.10] agy CLI Multi-Profile Switch (independent of Desktop App)` to `scripts/test-safe.sh` and unit tests in `agswitch-domain` and `agswitch-engine`.
+
 ## [0.1.4] — macOS Shell HOME Bridge, Zero SSH Spoofing & Terms Alignment
 
 ### macOS & Linux

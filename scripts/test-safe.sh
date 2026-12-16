@@ -102,7 +102,31 @@ else
 fi
 
 echo ""
-echo "-> [3.10] Centralized Audit Trail (latest 10)"
+echo "-> [3.10] agy CLI Multi-Profile Switch (independent of Desktop App)"
+MOCK_AGY="$SANDBOX_DIR/mock-agy"
+cat > "$MOCK_AGY" <<'SH'
+#!/bin/sh
+echo "MOCK_AGY_HOME=$HOME"
+echo "MOCK_AGY_ARGS=$*"
+echo "MOCK_AGY_AGENT=${ANTIGRAVITY_AGENT:-}"
+SH
+chmod +x "$MOCK_AGY"
+
+"$CLI" "${SB[@]}" cli use trade
+assert_status_has "CLI (agy): Trade (trade)"
+CLI_RUN_OUT="$(AGSWITCH_AGY_CLI_BIN="$MOCK_AGY" ANTIGRAVITY_AGENT=1 "$CLI" "${SB[@]}" cli run -- -p "hello world")"
+echo "$CLI_RUN_OUT"
+echo "$CLI_RUN_OUT" | grep -Fq "MOCK_AGY_HOME=$SANDBOX_DIR/data/Profiles/Trade"
+echo "$CLI_RUN_OUT" | grep -Fq "MOCK_AGY_ARGS=-p hello world"
+echo "$CLI_RUN_OUT" | grep -Fq "MOCK_AGY_AGENT="
+if echo "$CLI_RUN_OUT" | grep -Fq "MOCK_AGY_AGENT=1"; then
+  echo "FAIL: agy CLI launch leaked inherited ANTIGRAVITY_AGENT=1!"
+  exit 1
+fi
+echo "PASS: agy CLI ran isolated under Trade while Desktop remained on SC"
+
+echo ""
+echo "-> [3.11] Centralized Audit Trail (latest 10)"
 "$CLI" "${SB[@]}" audit --limit 10
 
 echo ""
